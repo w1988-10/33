@@ -1,0 +1,19 @@
+# Gemma 4 26B-A4B 本地部署依赖
+
+# 核心依赖
+torch>=2.2.0
+transformers>=4.40.0
+accelerate>=0.27.0
+huggingface_hub>=0.22.0
+
+# 量化支持（4bit/8bit，需要 CUDA）
+bitsandbytes>=0.43.0
+
+# API 服务（可选）
+fastapi>=0.110.0
+uvicorn>=0.29.0
+pydantic>=2.6.0
+
+# 工具
+sentencepiece>=0.2.0
+protobuf>=4.25.0
