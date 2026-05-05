@@ -1,0 +1,169 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-geo_system}
+      POSTGRES_USER: ${DB_USER:-geo_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-geo_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-geo_user} -d ${DB_NAME:-geo_system}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  init:
+    build: .
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-geo_system}
+      DB_USER: ${DB_USER:-geo_user}
+      DB_PASSWORD: ${DB_PASSWORD:-geo_password}
+      REDIS_HOST: redis
+      APP_KEY: ${APP_KEY}
+      APP_SECRET_KEY: ${APP_SECRET_KEY}
+      ADMIN_BASE_PATH: ${ADMIN_BASE_PATH:-geo_admin}
+      AUTO_MIGRATE: "true"
+      AUTO_INIT_ONCE: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["php", "artisan", "migrate", "--seed", "--force"]
+    restart: "no"
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-18080}:8000"
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:18080}
+      APP_KEY: ${APP_KEY}
+      APP_SECRET_KEY: ${APP_SECRET_KEY}
+      APP_ENV: ${APP_ENV:-production}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      ADMIN_BASE_PATH: ${ADMIN_BASE_PATH:-geo_admin}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_NAME:-geo_system}
+      DB_USERNAME: ${DB_USER:-geo_user}
+      DB_PASSWORD: ${DB_PASSWORD:-geo_password}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      QUEUE_CONNECTION: redis
+      REVERB_APP_ID: ${REVERB_APP_ID:-geoflow}
+      REVERB_APP_KEY: ${REVERB_APP_KEY:-geoflow_key}
+      REVERB_APP_SECRET: ${REVERB_APP_SECRET:-geoflow_secret}
+      REVERB_HOST: reverb
+      REVERB_PORT: 8080
+      REVERB_SCHEME: http
+      BROADCAST_CONNECTION: reverb
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      init:
+        condition: service_completed_successfully
+    command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+
+  queue:
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_KEY: ${APP_KEY}
+      APP_SECRET_KEY: ${APP_SECRET_KEY}
+      APP_ENV: ${APP_ENV:-production}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_NAME:-geo_system}
+      DB_USERNAME: ${DB_USER:-geo_user}
+      DB_PASSWORD: ${DB_PASSWORD:-geo_password}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      QUEUE_CONNECTION: redis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      init:
+        condition: service_completed_successfully
+    command: ["php", "artisan", "queue:work", "redis", "--sleep=3", "--tries=3", "--max-time=3600"]
+
+  scheduler:
+    build: .
+    restart: unless-stopped
+    profiles:
+      - scheduler
+    environment:
+      APP_KEY: ${APP_KEY}
+      APP_SECRET_KEY: ${APP_SECRET_KEY}
+      APP_ENV: ${APP_ENV:-production}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_NAME:-geo_system}
+      DB_USERNAME: ${DB_USER:-geo_user}
+      DB_PASSWORD: ${DB_PASSWORD:-geo_password}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      QUEUE_CONNECTION: redis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      init:
+        condition: service_completed_successfully
+    command: ["php", "artisan", "schedule:work"]
+
+  reverb:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${REVERB_EXPOSE_PORT:-18081}:8080"
+    environment:
+      APP_KEY: ${APP_KEY}
+      APP_ENV: ${APP_ENV:-production}
+      REVERB_APP_ID: ${REVERB_APP_ID:-geoflow}
+      REVERB_APP_KEY: ${REVERB_APP_KEY:-geoflow_key}
+      REVERB_APP_SECRET: ${REVERB_APP_SECRET:-geoflow_secret}
+      REVERB_SERVER_HOST: 0.0.0.0
+      REVERB_SERVER_PORT: 8080
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_NAME:-geo_system}
+      DB_USERNAME: ${DB_USER:-geo_user}
+      DB_PASSWORD: ${DB_PASSWORD:-geo_password}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+
+volumes:
+  postgres_data:
+  redis_data:
